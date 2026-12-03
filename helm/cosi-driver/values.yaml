@@ -21,5 +21,5 @@ image:
 sidecar:
   image:
     repository: gcr.io/k8s-staging-sig-storage/objectstorage-sidecar
-    tag: v20241003-v0.1.0-58-g80979e8
+    tag: v20261102-clientv0.2.2-4-gaf7caee
     imagePullPolicy: IfNotPresent
