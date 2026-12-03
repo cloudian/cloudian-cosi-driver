@@ -17,10 +17,15 @@ kubectl apply -k github.com/kubernetes-sigs/container-object-storage-interface-c
 
 2. Generate a [values.yaml](../helm/cosi-driver/values.yaml) to reflect your Hyperstore configuration. NOTE: Only provide the admin credentials if you require the KEY authentication type (not recommended) - see [Grant Bucket Access](#grant-bucket-access)
 
-3. Install using the values.yaml you just created:
+3. Install the chart from this repository using the values.yaml you just created:
 ```
-helm install cloudian-cosi-driver oci://quay.io/cloudian/cosi-driver --version 0.0.7 -f values.yaml
+helm install cloudian-cosi-driver ./helm/cosi-driver -f values.yaml
 ```
+
+The chart in this repository uses its release namespace for the service
+account, credentials, and leader-election permissions. The sidecar runs without
+debug logging and shares its socket through group 65532; custom driver images
+must provide `/bin/sh` and `/entrypoint.sh`.
 
 ## Create a Bucket
 
@@ -61,6 +66,51 @@ kubectl apply -f bucketclaim.yaml
 
 A `bucket` kubernetes resource object will then be created as well as an actual bucket in the HyperStore backend.
 
+### Bucket Configuration Parameters
+
+Set these optional string parameters on the BucketClass:
+
+| Parameter | Values |
+| --- | --- |
+| `storagePolicyID` | HyperStore storage policy ID |
+| `versioning` | `Enabled` or `Suspended` |
+| `objectLockEnabled` | `"true"` or `"false"` |
+| `retentionMode` | `GOVERNANCE` or `COMPLIANCE` |
+| `retentionDays`, `retentionYears` | Positive integer; specify exactly one with `retentionMode` |
+| `lifecyclePolicy` | JSON S3 lifecycle configuration with a nonempty `Rules` array |
+
+Retention requires `objectLockEnabled: "true"`, which also enables versioning.
+Object Lock cannot be reversed. Retention protects object versions but does not
+delete them after expiry; lifecycle rules schedule cleanup separately. For
+versioned buckets, configure noncurrent-version expiration and delete-marker
+cleanup as appropriate. Retained objects and legal holds can prevent bucket
+deletion.
+
+For example:
+
+```yaml
+parameters:
+  objectLockEnabled: "true"
+  retentionMode: "COMPLIANCE"
+  retentionDays: "30"
+  lifecyclePolicy: |
+    {"Rules":[
+      {"Status":"Enabled","Filter":{"Prefix":""},"Expiration":{"Days":30},
+       "NoncurrentVersionExpiration":{"NoncurrentDays":1}},
+      {"Status":"Enabled","Filter":{"Prefix":""},
+       "Expiration":{"ExpiredObjectDeleteMarker":true}}
+    ]}
+```
+
+Each lifecycle rule must have a status, a filter, and at least one action.
+The lifecycle policy replaces the existing rule set. Parameters are applied
+when a bucket is provisioned, not continuously or to imported buckets. If
+configuration fails after bucket creation, a retry reapplies the requested
+settings. The driver does not compare the existing bucket's parameters before
+reapplying them. Invalid parameters return gRPC `InvalidArgument`, and an S3
+`BucketAlreadyExists` error returns `AlreadyExists`. The driver needs the
+corresponding S3 versioning, Object Lock, and lifecycle permissions.
+
 ## Delete a Bucket
 
 To delete a bucket, simply remove the corresponding BucketClaim, e.g:
@@ -69,6 +119,8 @@ kubectl delete bucketclaim cloudian-bucketclaim
 ```
 This will delete the `bucket` kubernetes resource object. Whether the actual bucket in HyperStore is deleted depends
 on the `deletionPolicy` set in the BucketClass.
+The driver does not empty buckets or bypass retention. Already-missing buckets
+are treated as deleted, allowing cleanup to be retried.
 
 ## Grant Bucket Access
 
@@ -84,6 +136,18 @@ driverName: cloudian-cosi-driver
 authenticationType: IAM
 ```
 The `authenticationType` can be set to either IAM (recommended) or KEY. IAM will grant access to buckets via IAM users. KEY will grant access via Cloudian users and requires the admin credentials to be provided to do so.
+
+Optional `BucketAccessClass.parameters` select permissions using
+`objectDataAccessMode`, `objectMetadataAccessMode`, and
+`bucketMetadataAccessMode`. Each accepts `ReadOnly`, `WriteOnly`, `ReadWrite`,
+or `Any` (no permissions for that category). If none is specified, the
+original object-data read/write policy is used. If any is specified, omitted
+categories grant no permissions and at least one category must grant access.
+Bucket-tag writes and deletes use the `s3:PutBucketTagging` permission.
+
+When an IAM user already exists during a grant retry, the driver deletes its
+existing access keys before issuing a replacement. Existing credentials for
+that user will stop working.
 
 Apply the BucketAccessClass Resource:
 ```

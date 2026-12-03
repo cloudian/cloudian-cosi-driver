@@ -7,6 +7,20 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestGetPolicyUsesDefaults(t *testing.T) {
+	policy, err := getPolicy("user", "bucket", nil, nil)
+	require.NoError(t, err)
+	require.Equal(t, defaultPolicy("user", "bucket"), policy)
+
+	statement, err := getPolicyStatement("user", "bucket", nil, nil)
+	require.NoError(t, err)
+	require.Equal(t, defaultPolicyStatement("user", "bucket"), statement)
+
+	policy, err = getPolicy("user", "bucket", []string{}, nil)
+	require.NoError(t, err)
+	require.NotEqual(t, defaultPolicy("user", "bucket"), policy)
+}
+
 // nolint:goconst
 func TestRemovePolicyStatementsForUser(t *testing.T) {
 	t.Parallel()
@@ -54,7 +68,8 @@ func TestRemovePolicyStatementsForUser(t *testing.T) {
 
 			var policyJSON map[string]interface{}
 
-			err := json.Unmarshal([]byte(defaultPolicy(tc.name, "bucket")), &policyJSON)
+			policy := defaultPolicy(tc.name, "bucket")
+			err := json.Unmarshal([]byte(policy), &policyJSON)
 			require.NoError(t, err)
 
 			err = removePolicyStatementsForUser(policyJSON, "statement_removed")
@@ -95,7 +110,6 @@ func TestAddStatementToPolicy(t *testing.T) {
 	}
 
 	policyStatement := defaultPolicyStatement("user", "bucket")
-
 	err := addStatementToPolicy(policyJSON, policyStatement)
 	require.NoError(t, err)
 	require.Equal(t, expectedOutput, policyJSON)

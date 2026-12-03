@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/aws/aws-sdk-go-v2/service/s3"
+	"github.com/aws/aws-sdk-go-v2/service/s3/types"
 )
 
 // Mock client
@@ -20,11 +21,31 @@ type ClientMock struct {
 
 type BucketCreatorMock struct{}
 
+func (BucketCreatorMock) PutBucketVersioning(_ context.Context, _ *s3.PutBucketVersioningInput, _ ...func(*s3.Options)) (*s3.PutBucketVersioningOutput, error) {
+	return &s3.PutBucketVersioningOutput{}, nil
+}
+
+func (BucketCreatorMock) PutObjectLockConfiguration(_ context.Context, _ *s3.PutObjectLockConfigurationInput, _ ...func(*s3.Options)) (*s3.PutObjectLockConfigurationOutput, error) {
+	return &s3.PutObjectLockConfigurationOutput{}, nil
+}
+
+func (BucketCreatorMock) PutBucketLifecycleConfiguration(_ context.Context, _ *s3.PutBucketLifecycleConfigurationInput, _ ...func(*s3.Options)) (*s3.PutBucketLifecycleConfigurationOutput, error) {
+	return &s3.PutBucketLifecycleConfigurationOutput{}, nil
+}
+
 func (BucketCreatorMock) CreateBucket(_ context.Context, params *s3.CreateBucketInput, _ ...func(*s3.Options)) (*s3.CreateBucketOutput, error) {
 	location := "/" + *params.Bucket
 
 	if *params.Bucket == "create_bucket_fail" {
 		return nil, errors.New("create_bucket_fail")
+	}
+
+	if *params.Bucket == "create_bucket_existing_owned" {
+		return nil, &types.BucketAlreadyOwnedByYou{}
+	}
+
+	if *params.Bucket == "create_bucket_exists_other_owner" {
+		return nil, &types.BucketAlreadyExists{}
 	}
 
 	return &s3.CreateBucketOutput{Location: &location}, nil
@@ -37,6 +58,10 @@ type BucketDeletorMock struct{}
 func (BucketDeletorMock) DeleteBucket(_ context.Context, params *s3.DeleteBucketInput, _ ...func(*s3.Options)) (*s3.DeleteBucketOutput, error) {
 	if *params.Bucket == "delete_bucket_fail" {
 		return nil, errors.New("delete_bucket_fail")
+	}
+
+	if *params.Bucket == "delete_bucket_missing" {
+		return nil, &types.NoSuchBucket{}
 	}
 
 	return &s3.DeleteBucketOutput{}, nil
