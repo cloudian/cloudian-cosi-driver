@@ -96,6 +96,8 @@ func loggingInterceptor() grpc.UnaryServerInterceptor {
 		resp, err := handler(ctx, req)
 		if err != nil {
 			klog.Errorf("GRPC error %v", err)
+		} else if _, ok := resp.(*spec.DriverGrantBucketAccessResponse); ok {
+			klog.InfoS("GRPC response", "method", info.FullMethod)
 		} else {
 			klog.InfoS("GRPC response", "method", info.FullMethod, "response", resp)
 		}
